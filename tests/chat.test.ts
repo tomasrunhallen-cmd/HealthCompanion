@@ -296,3 +296,19 @@ describe('the usage log per function', () => {
     ]);
   });
 });
+
+describe('what Prata knows of the routines and events (28 November)', () => {
+  it('gets each routine against its goal this week and last, and the events of the last two weeks', async () => {
+    const repo = await setup();
+    await repo.addContextEntry({ kind: 'routine', text: 'Träning', origin: 'user', approvedAt: NOW.toISOString(), plan: { polarity: 'both' }, routine: { track: true, reminder: null, frequency: { kind: 'weekly', times: 3 } } } as never, false);
+    const gym = repo.contextOf('routine')[0];
+    for (const d of ['2026-11-17', '2026-11-19', '2026-11-21', '2026-11-22']) await repo.addContextEntry({ kind: 'routine_done', text: 'Träning', origin: 'user', date: d, routineId: gym.id, done: true } as never, false);
+    await repo.addContextEntry({ kind: 'event', text: 'Flytten', origin: 'user', date: '2026-11-15' } as never, false);
+    await repo.addContextEntry({ kind: 'event', text: 'Gammal resa', origin: 'user', date: '2026-10-01' } as never, false);
+    const ctx = chatContext(repo, NOW);
+    // NOW is Sunday 22 November: this week is 16–22.
+    expect(ctx).toContain('- Träning (mål: 3 gånger i veckan): den här veckan 4 av 3');
+    expect(ctx).toContain('Flytten');
+    expect(ctx).not.toContain('Gammal resa');
+  });
+});

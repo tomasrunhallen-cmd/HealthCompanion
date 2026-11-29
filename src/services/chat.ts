@@ -7,7 +7,9 @@ import {
 } from '../core/chat/chat';
 import { buildContext } from '../core/context/buildContext';
 import { akutCheck, akutLevel } from '../core/context/akut';
-import { eveningDateKey, formatDateSv } from '../core/analysis/dates';
+import { addDays, eveningDateKey, formatDateSv } from '../core/analysis/dates';
+import { frequencyText, routineWeeks } from '../core/plan/routineFrequency';
+import { countedRoutineIds } from '../core/plan/routines';
 import { findingTitle } from '../core/analysis/moodPatterns';
 import { changeHeadline, STABLE_TITLE } from '../core/analysis/rhythm';
 import type { ContextEntry, Entry, Level } from '../core/domain/types';
@@ -113,6 +115,18 @@ export function chatContext(repo: Repository, now = new Date()): string {
   const rhythm = latestRhythm(repo);
   const rhythmLine = rhythm ? (rhythm.status === 'change' ? changeHeadline(rhythm.changes) : rhythm.status === 'stable' ? STABLE_TITLE : 'För lite data') : null;
   const patterns = shownFindings(repo).map((f) => `- ${findingTitle(f.result)}`);
+  // How the routines go against their goals, this week and last, and the events of the last two
+  // weeks (28 November): the counts only, never more than the check-in saved.
+  const ctx = repo.contextEntries();
+  const ids = countedRoutineIds(ctx, repo.settings().planMode ?? null, addDays(date, -13), date);
+  const routineLines = routineWeeks(ctx, ids, date, 1).map((w) => {
+    const last = w.past[0];
+    const now = `den här veckan ${w.current.done} av ${w.current.goal}`;
+    return `- ${w.routine.text} (mål: ${frequencyText(w.frequency)}): ${now}${last ? `, förra veckan ${last.done} av ${last.goal}` : ''}`;
+  });
+  const pastEvents = ctx.filter((e) => e.kind === 'event' && e.date && e.date < date && e.date >= addDays(date, -14))
+    .sort((a, b) => b.date!.localeCompare(a.date!))
+    .map((e) => `- ${formatDateSv(e.date!)}: ${e.text}`);
   const sork = sorkCards(repo).filter((c) => c.approvedAt).slice(0, 3).map((c) => `- ${formatDateSv(c.createdAt.slice(0, 10))}: ${sorkText(c).replace(/\n/g, '; ')}`);
   return [
     level, '',
@@ -122,6 +136,8 @@ export function chatContext(repo: Repository, now = new Date()): string {
     ...block('Steg ur planen vid gult', of('action_yellow')),
     ...block('Steg ur planen vid rött', of('action_red')),
     ...block('Rutiner', of('routine')),
+    ...block('Rutiner mot sina mål, avbockat i avstämningen (en kväll utan avstämning räknas varken som gjord eller missad)', routineLines),
+    ...block('Händelser som har hänt de senaste två veckorna', pastEvents),
     ...block('Värdeankare', of('value_anchor')),
     'Mätvärden:', v.matvarden, '',
     v.grund, '', v.profil, '', v.dagligt, '',
