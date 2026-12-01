@@ -8,7 +8,7 @@ import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance }
 import { CHAT_MESSAGE_MAX, CHAT_OPENERS, CODE_PROTECTIONS, chatPrompts, frameForDisplay, roleText, sessionTitle, SORK_LABELS, SORK_STARTER } from '../../core/chat/chat';
 import { formatDateSv, formatDateSvYear, formatTime } from '../../core/analysis/dates';
 import {
-  approveSork, chatPromptLabel, chatPromptOverride, chatSessions, currentSession, deleteSession, deleteSork, newSession, openSession, saveChatPrompt, sendChat, sorkCards,
+  approveSork, attachedIds, chatPromptLabel, chatPromptOverride, chatSessions, clearAttached, currentSession, deleteSession, deleteSork, newSession, openSession, saveChatPrompt, sendableNotes, sendChat, sorkCards,
 } from '../../services/chat';
 import { llmStatus } from '../../services/llm';
 import { CrisisCard } from '../CrisisCard';
@@ -148,6 +148,7 @@ export function ChatScreen() {
   const lastMild = lastOf('mild');
   const empty = !messages.length && !pending;
   const count = chatSessions(repo).length;
+  const attachedDates = sendableNotes(repo).filter((n) => attachedIds(repo).includes(n.id)).map((n) => n.date);
 
   return (
     <Screen
@@ -155,6 +156,15 @@ export function ChatScreen() {
       scroll={false}
       footer={ready === false ? undefined : (
         <View style={{ gap: space.s }}>
+          {/* Older notes the person chose under Alla dagar: they go with the next message, and it says so here. */}
+          {attachedDates.length ? (
+            <Row style={{ alignItems: 'center', gap: space.s }}>
+              <Text style={[type.small, { flex: 1 }]}>{`Med ditt nästa meddelande: anteckningar från ${listDates(attachedDates)}.`}</Text>
+              <Button kind="ghost" title="Ta bort" label="Ta inte med anteckningarna" onPress={() => clearAttached(repo)} />
+            </Row>
+          ) : (
+            <Button kind="ghost" title="Sök i dina anteckningar" hint="Välj äldre anteckningar, också importerade, att ta med till Prata" onPress={() => nav.push({ name: 'history' })} />
+          )}
           <TextInput
             value={draft}
             onChangeText={setDraft}

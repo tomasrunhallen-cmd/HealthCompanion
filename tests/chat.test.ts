@@ -6,11 +6,12 @@ import {
 import { addPurposeUsage, destinationKey, usageByPurpose } from '../src/llm/config';
 import { setSecret } from '../src/platform/secrets';
 import {
-  approveSork, chatContext, chatPromptOverride, chatSessions, deleteSession, saveChatPrompt, sendChat, sorkCards,
+  approveSork, chatContext, chatPromptOverride, chatSessions, deleteSession, saveChatPrompt, sendableNotes, sendChat, sorkCards, toggleAttached,
 } from '../src/services/chat';
 import type { ChatTurn } from '../src/services/chat';
 import { decideSuggestion } from '../src/services/corrections';
 import { LLM_KEY_NAME } from '../src/services/llm';
+import { searchNotes } from '../src/core/analysis/searchNotes';
 import { memoryBackend } from '../src/storage/backend';
 import { Repository } from '../src/storage/repository';
 
@@ -313,8 +314,8 @@ describe('what Prata knows of the routines and events (28 November)', () => {
   });
 });
 
-describe('older notes, imported ones too, for the message that asks (1 December)', () => {
-  it('sends notes found by words, says which days, and never one the emergency rule would stop', async () => {
+describe('older notes the person chose, imported ones too (1 December)', () => {
+  it('sends only the chosen notes, once, says which days, and never one the emergency rule stopped', async () => {
     const repo = await setup();
     const save = (date: string, transcript: string, kind = 'imported') => repo.saveEntry(
       { id: `e_${date}`, date, createdAt: `${date}T20:00:00.000Z`, kind, transcript, mood: -1, energy: 5, wordsPerMinute: null, sleepHours: null, sleepSource: null, stressAvg: null } as never,
@@ -322,11 +323,20 @@ describe('older notes, imported ones too, for the message that asks (1 December)
     );
     await save('2025-03-12', 'Bråk med chefen om projektet, sov dåligt efteråt.');
     await save('2025-04-01', 'Chefen och projektet igen. Vill inte leva.');
-    for (const d of ['2026-11-19', '2026-11-20', '2026-11-21']) await save(d, 'Vanlig dag.', 'checkin');
-    const m = model([{ svar: 'Det låter som något som hänt förut. Vad hände den gången?', minne: [], sork: empty }]);
-    const t = await sendChat(repo, null, 'Det känns som när jag bråkade med chefen om projektet', { fetch: m.fetch, now: m.now }) as Sent;
+    await save('2025-05-01', 'Chefen var borta, lugn vecka.');
+    expect(searchNotes(repo.entries(), 'chefen projektet').map((h) => h.date)).toEqual(['2025-04-01', '2025-03-12']);
+    // The note with emergency words cannot be chosen into Prata.
+    expect(sendableNotes(repo).map((n) => n.date)).not.toContain('2025-04-01');
+    await toggleAttached(repo, 'e_2025-03-12');
+    const m = model([{ svar: 'Vad hände den gången?', minne: [], sork: empty }, { svar: 'Okej.', minne: [], sork: empty }]);
+    const t = await sendChat(repo, null, 'Det känns som förra gången med chefen', { fetch: m.fetch, now: m.now }) as Sent;
     expect(m.sent[0].user).toContain('Bråk med chefen om projektet');
-    expect(m.sent[0].user).not.toContain('Vill inte leva');
+    const chosenBlock = m.sent[0].user.split('Äldre anteckningar som personen själv valt')[1].split('\n\n')[0];
+    expect(chosenBlock).toContain('Bråk med chefen');
+    expect(chosenBlock).not.toContain('lugn vecka');
     expect(t.session.messages[1].found).toEqual(['2025-03-12']);
+    // Sent once: the next message starts without it.
+    await sendChat(repo, t.session.id, 'Tack', { fetch: m.fetch, now: m.now });
+    expect(m.sent[1].user).not.toContain('Äldre anteckningar som personen själv valt');
   });
 });
