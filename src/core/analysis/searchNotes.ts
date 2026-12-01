@@ -13,16 +13,25 @@ export interface NoteHit {
 
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, ' ');
 
-export function searchNotes(notes: { id: string; date: DateKey; transcript: string }[], query: string, around = 60): NoteHit[] {
+export function searchNotes(
+  notes: { id: string; date: DateKey; transcript: string }[],
+  query: string,
+  around = 60,
+  /** An optional span of dates, both ends included (1 December). With no words, every note in it. */
+  range: { from?: DateKey | null; to?: DateKey | null } = {},
+): NoteHit[] {
   const words = norm(query).trim().split(' ').filter((w) => w.length >= 2);
-  if (!words.length) return [];
+  const { from, to } = range;
+  if (!words.length && !from && !to) return [];
   return notes
+    .filter((n) => n.transcript.trim() && (!from || n.date >= from) && (!to || n.date <= to))
     .filter((n) => { const t = norm(n.transcript); return words.every((w) => t.includes(w)); })
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((n) => {
       const text = n.transcript.replace(/\s+/g, ' ').trim();
-      const at = norm(text).indexOf(words[0]);
-      const from = Math.max(0, at - around), to = Math.min(text.length, at + words[0].length + around);
-      return { id: n.id, date: n.date, snippet: `${from > 0 ? '…' : ''}${text.slice(from, to).trim()}${to < text.length ? '…' : ''}` };
+      const at = words.length ? norm(text).indexOf(words[0]) : 0;
+      const len = words.length ? words[0].length : 0;
+      const start = Math.max(0, at - around), end = Math.min(text.length, at + len + around * (words.length ? 1 : 2));
+      return { id: n.id, date: n.date, snippet: `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}` };
     });
 }
