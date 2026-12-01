@@ -5,10 +5,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
-import { CHAT_MESSAGE_MAX, CHAT_OPENERS, CODE_PROTECTIONS, chatPrompts, frameForDisplay, roleText, sessionTitle, SORK_LABELS, SORK_STARTER } from '../../core/chat/chat';
+import { CHAT_MESSAGE_MAX, CHAT_OPENERS, CODE_PROTECTIONS, chatPrompts, frameForDisplay, roleText, sessionTitle, SORK_LABELS, SORK_STARTER, type ChatReadRequest } from '../../core/chat/chat';
 import { formatDateSv, formatDateSvYear, formatTime } from '../../core/analysis/dates';
 import {
-  approveSork, attachedIds, chatPromptLabel, chatPromptOverride, chatSessions, clearAttached, currentSession, deleteSession, deleteSork, newSession, openSession, saveChatPrompt, sendableNotes, sendChat, sorkCards,
+  answerReadRequest, approveSork, attachedIds, requestPreview, chatPromptLabel, chatPromptOverride, chatSessions, clearAttached, currentSession, deleteSession, deleteSork, newSession, openSession, saveChatPrompt, sendableNotes, sendChat, sorkCards,
 } from '../../services/chat';
 import { llmStatus } from '../../services/llm';
 import { CrisisCard } from '../CrisisCard';
@@ -60,6 +60,33 @@ function listDates(dates: string[]): string {
   return d.length > 1 ? `${d.slice(0, -1).join(', ')} och ${d[d.length - 1]}` : d[0];
 }
 
+/** What Prata asked to read, in words: "anteckningar med ”chefen” från 1 mars 2025 till 31 maj 2025, och nivå, stämning och sömn per vecka". */
+function requestText(r: ChatReadRequest): string {
+  const span = r.from && r.to ? ` från ${formatDateSvYear(r.from)} till ${formatDateSvYear(r.to)}` : r.from ? ` från ${formatDateSvYear(r.from)}` : r.to ? ` fram till ${formatDateSvYear(r.to)}` : '';
+  return `${r.query ? `anteckningar med ”${r.query}”` : 'anteckningar'}${span}${r.values ? ', och nivå, stämning och sömn per vecka' : ''}`;
+}
+
+function ReadRequestCard({ r, busy, onDecide }: { r: ChatReadRequest & { state: 'asked' | 'allowed' | 'declined' }; busy: boolean; onDecide: (allow: boolean) => void }) {
+  const repo = useRepo();
+  if (r.state !== 'asked') {
+    return <Text style={[type.small, { alignSelf: 'flex-start' }]}>{r.state === 'allowed' ? `Du lät Prata läsa ${requestText(r)}.` : 'Du sa nej till att Prata läser.'}</Text>;
+  }
+  const p = requestPreview(repo, r);
+  const found = p.notes.length ? `${p.notes.length === 1 ? 'En anteckning' : `${p.notes.length} anteckningar`} passar` : 'Inga anteckningar passar';
+  return (
+    <Card>
+      <Text style={[type.body, { fontWeight: '600' }]}>Prata vill läsa</Text>
+      <P style={{ marginTop: space.xs }}>{`${requestText(r).charAt(0).toUpperCase()}${requestText(r).slice(1)}.`}</P>
+      {r.why ? <P muted>{r.why}</P> : null}
+      <P muted style={{ marginTop: space.xs }}>{`${found}${p.weeks.length ? `, och värden för ${p.weeks.length} ${p.weeks.length === 1 ? 'vecka' : 'veckor'}` : ''}. Högst fem anteckningar, högst 300 tecken var, rensade. Inget som akutregeln stoppat.`}</P>
+      <Row style={{ gap: space.s, marginTop: space.s }}>
+        <Button title="Låt Prata läsa" disabled={busy || (!p.notes.length && !p.weeks.length)} onPress={() => onDecide(true)} />
+        <Button kind="ghost" title="Nej" disabled={busy} onPress={() => onDecide(false)} />
+      </Row>
+    </Card>
+  );
+}
+
 export function ChatScreen() {
   const repo = useRepo();
   const nav = useNav();
@@ -97,6 +124,20 @@ export function ChatScreen() {
   const pendingFromChat = repo.pendingSuggestions().filter((s) => s.source === 'chat').length;
   const drafts = session ? sorkCards(repo).filter((c) => c.sessionId === session.id && !c.approvedAt) : [];
   const akutShown = session?.messages.some((m) => m.akut === 'full') ?? false;
+
+  // Prata asked to read older data: the person decides, and with a yes the model answers again (1 December).
+  const decide = async (at: string, allow: boolean) => {
+    if (!session || busy) return;
+    setError(null);
+    setPending(allow ? { text: '', at: new Date().toISOString() } : null);
+    try {
+      const t = await answerReadRequest(repo, session.id, at, allow);
+      if (t.kind === 'failed') setError(`Modellen svarade inte: ${t.message}`);
+      if (t.kind === 'no_model') setError('Ingen språkmodell är kopplad.');
+    } finally {
+      setPending(null);
+    }
+  };
 
   const send = async (raw: string) => {
     const text = raw.trim();
@@ -246,6 +287,7 @@ export function ChatScreen() {
                 note={m.akut === 'full' ? ' Skickades inte: Hjälp nu visas här under.' : m.replaced ? ' Modellens svar bröt mot reglerna och ersattes av appens text.' : m.found?.length ? ` Prata fick dina anteckningar från ${listDates(m.found)}.` : undefined}
               />
               {/* The help stands right under the message that brought it, where the conversation ends up, not above it. */}
+              {m.request ? <ReadRequestCard r={m.request} busy={busy} onDecide={(allow) => decide(m.at, allow)} /> : null}
               {i === lastFull ? <CrisisCard plan={repo.plan()} /> : null}
               {i === lastMild && !akutShown ? <CrisisCard plan={repo.plan()} mild /> : null}
             </React.Fragment>
@@ -253,7 +295,8 @@ export function ChatScreen() {
           {pending ? (
             <>
               {/* Shown at once; once saved it is among the messages above, and not shown twice. */}
-              {messages[messages.length - 1]?.role === 'user' && messages[messages.length - 1]?.text === pending.text ? null : <Bubble mine who="Du" text={pending.text} at={pending.at} />}
+              {/* While Prata reads after a yes there is no message of the person's to show. */}
+              {!pending.text || (messages[messages.length - 1]?.role === 'user' && messages[messages.length - 1]?.text === pending.text) ? null : <Bubble mine who="Du" text={pending.text} at={pending.at} />}
               <Waiting />
             </>
           ) : null}

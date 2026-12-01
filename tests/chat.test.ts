@@ -6,7 +6,7 @@ import {
 import { addPurposeUsage, destinationKey, usageByPurpose } from '../src/llm/config';
 import { setSecret } from '../src/platform/secrets';
 import {
-  approveSork, chatContext, chatPromptOverride, chatSessions, deleteSession, saveChatPrompt, sendableNotes, sendChat, sorkCards, toggleAttached,
+  answerReadRequest, approveSork, chatContext, chatPromptOverride, chatSessions, deleteSession, saveChatPrompt, sendableNotes, sendChat, sorkCards, toggleAttached,
 } from '../src/services/chat';
 import type { ChatTurn } from '../src/services/chat';
 import { decideSuggestion } from '../src/services/corrections';
@@ -81,7 +81,7 @@ describe('the editable description', () => {
     expect(frameForDisplay()).toContain('[Din text, nedan]');
     expect(frameForDisplay()).toContain('Ge inga råd om mediciner');
     expect(roleText(null)).toBe(chatPrompts().standard.system.trim());
-    expect(promptVersionLabel(null)).toBe('samtal-ram 1.1.0 + samtal 1.2.0');
+    expect(promptVersionLabel(null)).toBe('samtal-ram 1.2.0 + samtal 1.2.0');
   });
 
   it('saves the own text with the old one kept, and goes back to the standard', async () => {
@@ -338,5 +338,48 @@ describe('older notes the person chose, imported ones too (1 December)', () => {
     // Sent once: the next message starts without it.
     await sendChat(repo, t.session.id, 'Tack', { fetch: m.fetch, now: m.now });
     expect(m.sent[1].user).not.toContain('Äldre anteckningar som personen själv valt');
+  });
+});
+
+describe('Prata asks to read, the person decides (1 December)', () => {
+  it('a request is shown, nothing is read on no, and on yes the model answers again with the notes and the weeks', async () => {
+    const repo = await setup();
+    const save = (date: string, transcript: string, mood: number) => repo.saveEntry(
+      { id: `e_${date}`, date, createdAt: `${date}T20:00:00.000Z`, kind: 'imported', transcript, mood, energy: 5, wordsPerMinute: null, sleepHours: 6, sleepSource: 'transcript', stressAvg: null } as never,
+      { id: `a_${date}`, entryId: `e_${date}`, date, createdAt: '', level: mood <= -2 ? 'yellow' : 'green', points: 0, signals: [], sentence: '', method: 'wordmatch', model: null, promptId: null, promptVersion: null, baseline: { wordsPerMinute: null, stressAvg: null, greenDays: 0 } } as never,
+    );
+    await save('2025-03-12', 'Bråk med chefen om projektet.', -2);
+    await save('2025-03-14', 'Chefen igen, sov dåligt.', -1);
+    const ask = { svar: 'Det låter som i våras. Vill du att jag läser vad du skrev då?', minne: [], sork: empty, läsa: { sök: 'chefen', från: '2025-03-01', till: '2025-03-31', värden: true, varför: 'För att jämföra med nu.' } };
+    const after = { svar: 'I mars förra året skrev du om chefen två gånger.', minne: [], sork: empty, läsa: { sök: 'mer', från: '', till: '', värden: false, varför: '' } };
+    const m = model([ask, after]);
+    const t = await sendChat(repo, null, 'Det känns som med chefen förra våren', { fetch: m.fetch, now: m.now }) as Sent;
+    const reply = t.session.messages[1];
+    expect(reply.request).toMatchObject({ query: 'chefen', from: '2025-03-01', to: '2025-03-31', values: true, state: 'asked' });
+    expect(m.sent).toHaveLength(1);
+    // No: nothing is read, no call.
+    const no = await answerReadRequest(repo, t.session.id, reply.at, false, { fetch: m.fetch, now: m.now }) as Sent;
+    expect(no.session.messages[1].request?.state).toBe('declined');
+    expect(m.sent).toHaveLength(1);
+  });
+
+  it('on yes the model gets the notes and the weeks, and may not ask again', async () => {
+    const repo = await setup();
+    await repo.saveEntry(
+      { id: 'e_2025-03-12', date: '2025-03-12', createdAt: '2025-03-12T20:00:00.000Z', kind: 'imported', transcript: 'Bråk med chefen om projektet.', mood: -2, energy: 5, wordsPerMinute: null, sleepHours: 6, sleepSource: 'transcript', stressAvg: null } as never,
+      { id: 'a_1', entryId: 'e_2025-03-12', date: '2025-03-12', createdAt: '', level: 'yellow', points: 1, signals: [], sentence: '', method: 'wordmatch', model: null, promptId: null, promptVersion: null, baseline: { wordsPerMinute: null, stressAvg: null, greenDays: 0 } } as never,
+    );
+    const m = model([
+      { svar: 'Vill du att jag läser?', minne: [], sork: empty, läsa: { sök: 'chefen', från: '2025-03-01', till: '2025-03-31', värden: true, varför: '' } },
+      { svar: 'Då skrev du om chefen.', minne: [], sork: empty, läsa: { sök: 'igen', från: '', till: '', värden: false, varför: '' } },
+    ]);
+    const t = await sendChat(repo, null, 'Som med chefen förra våren', { fetch: m.fetch, now: m.now }) as Sent;
+    const yes = await answerReadRequest(repo, t.session.id, t.session.messages[1].at, true, { fetch: m.fetch, now: m.now }) as Sent;
+    expect(m.sent[1].user).toContain('Bråk med chefen om projektet');
+    expect(m.sent[1].user).toMatch(/Veckan .*mars.*: 0 gröna, 1 gula, 0 röda, stämning -2 till -2, sömn i snitt 6 h/);
+    const last = yes.session.messages[yes.session.messages.length - 1];
+    expect(last.found).toEqual(['2025-03-12']);
+    expect(last.request).toBeUndefined();
+    expect(yes.session.messages[1].request?.state).toBe('allowed');
   });
 });

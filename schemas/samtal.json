@@ -3,32 +3,107 @@
   "$id": "samtal",
   "type": "object",
   "additionalProperties": false,
-  "required": ["svar", "minne", "sork"],
+  "required": [
+    "svar",
+    "minne",
+    "sork"
+  ],
   "properties": {
-    "svar": { "type": "string", "minLength": 1, "maxLength": 1500 },
+    "svar": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1500
+    },
     "minne": {
       "type": "array",
       "maxItems": 2,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["slag", "text", "citat"],
+        "required": [
+          "slag",
+          "text",
+          "citat"
+        ],
         "properties": {
-          "slag": { "type": "string", "enum": ["trigger", "routine", "typical_phrase", "course"] },
-          "text": { "type": "string", "maxLength": 200 },
-          "citat": { "type": "string", "maxLength": 200 }
+          "slag": {
+            "type": "string",
+            "enum": [
+              "trigger",
+              "routine",
+              "typical_phrase",
+              "course"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "citat": {
+            "type": "string",
+            "maxLength": 200
+          }
         }
       }
     },
     "sork": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["situation", "organism", "reaktion", "konsekvens"],
+      "required": [
+        "situation",
+        "organism",
+        "reaktion",
+        "konsekvens"
+      ],
       "properties": {
-        "situation": { "type": "string", "maxLength": 600 },
-        "organism": { "type": "string", "maxLength": 600 },
-        "reaktion": { "type": "string", "maxLength": 600 },
-        "konsekvens": { "type": "string", "maxLength": 600 }
+        "situation": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "organism": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "reaktion": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "konsekvens": {
+          "type": "string",
+          "maxLength": 600
+        }
+      }
+    },
+    "läsa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sök",
+        "från",
+        "till",
+        "värden",
+        "varför"
+      ],
+      "properties": {
+        "sök": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "från": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "till": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "värden": {
+          "type": "boolean"
+        },
+        "varför": {
+          "type": "string",
+          "maxLength": 200
+        }
       }
     }
   }

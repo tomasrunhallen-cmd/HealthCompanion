@@ -16,8 +16,10 @@ export interface ChatMessage {
   akut?: 'full' | 'mild';
   /** The model's reply broke a rule and was replaced by the app's own text. */
   replaced?: boolean;
-  /** Older notes the app found and sent with the message this replies to (1 December). */
+  /** Older notes the app sent with the message this replies to (1 December). */
   found?: string[];
+  /** The model asked to read older data; the person decides (1 December). */
+  request?: ChatReadRequest & { state: 'asked' | 'allowed' | 'declined' };
 }
 
 export interface ChatSession {
@@ -107,8 +109,20 @@ export function replyProblem(text: string): 'diagnosis' | 'medication' | 'level'
   return null;
 }
 
+/** What the model asked to read: words, a span of dates, and whether the weekly values too. */
+export interface ChatReadRequest {
+  query: string;
+  from: string | null;
+  to: string | null;
+  values: boolean;
+  /** One short sentence to the person on why. */
+  why: string;
+}
+
 export interface ChatAnswer {
   svar: string;
+  /** Optional: a wish to read older notes or values (prompt 1.2.0). Empty when nothing is asked. */
+  läsa?: { sök?: string; från?: string; till?: string; värden?: boolean; varför?: string };
   minne: { slag: 'trigger' | 'routine' | 'typical_phrase' | 'course'; text: string; citat: string }[];
   sork: { situation: string; organism: string; reaktion: string; konsekvens: string };
 }
