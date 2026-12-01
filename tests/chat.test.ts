@@ -312,3 +312,21 @@ describe('what Prata knows of the routines and events (28 November)', () => {
     expect(ctx).not.toContain('Gammal resa');
   });
 });
+
+describe('older notes, imported ones too, for the message that asks (1 December)', () => {
+  it('sends notes found by words, says which days, and never one the emergency rule would stop', async () => {
+    const repo = await setup();
+    const save = (date: string, transcript: string, kind = 'imported') => repo.saveEntry(
+      { id: `e_${date}`, date, createdAt: `${date}T20:00:00.000Z`, kind, transcript, mood: -1, energy: 5, wordsPerMinute: null, sleepHours: null, sleepSource: null, stressAvg: null } as never,
+      { id: `a_${date}`, entryId: `e_${date}`, date, createdAt: '', level: 'green', points: 0, signals: [], sentence: '', method: 'wordmatch', model: null, promptId: null, promptVersion: null, baseline: { wordsPerMinute: null, stressAvg: null, greenDays: 0 } } as never,
+    );
+    await save('2025-03-12', 'Bråk med chefen om projektet, sov dåligt efteråt.');
+    await save('2025-04-01', 'Chefen och projektet igen. Vill inte leva.');
+    for (const d of ['2026-11-19', '2026-11-20', '2026-11-21']) await save(d, 'Vanlig dag.', 'checkin');
+    const m = model([{ svar: 'Det låter som något som hänt förut. Vad hände den gången?', minne: [], sork: empty }]);
+    const t = await sendChat(repo, null, 'Det känns som när jag bråkade med chefen om projektet', { fetch: m.fetch, now: m.now }) as Sent;
+    expect(m.sent[0].user).toContain('Bråk med chefen om projektet');
+    expect(m.sent[0].user).not.toContain('Vill inte leva');
+    expect(t.session.messages[1].found).toEqual(['2025-03-12']);
+  });
+});

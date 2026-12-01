@@ -16,6 +16,8 @@ export interface ChatMessage {
   akut?: 'full' | 'mild';
   /** The model's reply broke a rule and was replaced by the app's own text. */
   replaced?: boolean;
+  /** Older notes the app found and sent with the message this replies to (1 December). */
+  found?: string[];
 }
 
 export interface ChatSession {

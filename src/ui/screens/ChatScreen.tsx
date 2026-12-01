@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { CHAT_MESSAGE_MAX, CHAT_OPENERS, CODE_PROTECTIONS, chatPrompts, frameForDisplay, roleText, sessionTitle, SORK_LABELS, SORK_STARTER } from '../../core/chat/chat';
-import { formatDateSv, formatTime } from '../../core/analysis/dates';
+import { formatDateSv, formatDateSvYear, formatTime } from '../../core/analysis/dates';
 import {
   approveSork, chatPromptLabel, chatPromptOverride, chatSessions, currentSession, deleteSession, deleteSork, newSession, openSession, saveChatPrompt, sendChat, sorkCards,
 } from '../../services/chat';
@@ -52,6 +52,12 @@ function Bubble({ who, text, at, note, mine }: { who: string; text: string; at: 
       <Text style={[type.small, { marginTop: space.xs }]}>{`${who} · ${formatTime(at)}${note ?? ''}`}</Text>
     </View>
   );
+}
+
+/** "12 mars 2025, 14 mars 2025 och 2 april 2025": the days whose notes were sent. */
+function listDates(dates: string[]): string {
+  const d = [...dates].sort().map((x) => formatDateSvYear(x).replace(/^[a-zåäö]+ /, ''));
+  return d.length > 1 ? `${d.slice(0, -1).join(', ')} och ${d[d.length - 1]}` : d[0];
 }
 
 export function ChatScreen() {
@@ -227,7 +233,7 @@ export function ChatScreen() {
                 who={m.role === 'user' ? 'Du' : 'Prata'}
                 text={m.text}
                 at={m.at}
-                note={m.akut === 'full' ? ' Skickades inte: Hjälp nu visas här under.' : m.replaced ? ' Modellens svar bröt mot reglerna och ersattes av appens text.' : undefined}
+                note={m.akut === 'full' ? ' Skickades inte: Hjälp nu visas här under.' : m.replaced ? ' Modellens svar bröt mot reglerna och ersattes av appens text.' : m.found?.length ? ` Prata fick dina anteckningar från ${listDates(m.found)}.` : undefined}
               />
               {/* The help stands right under the message that brought it, where the conversation ends up, not above it. */}
               {i === lastFull ? <CrisisCard plan={repo.plan()} /> : null}
