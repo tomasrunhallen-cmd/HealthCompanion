@@ -121,9 +121,7 @@ export function chatContext(repo: Repository, now = new Date(), found: NoteDay[]
   const last = [...history].sort((a, b) => b.entry.date.localeCompare(a.entry.date))[0];
   const level = last?.level ? `Senaste avstämningen (${formatDateSv(last.entry.date)}): ${LEVEL_WORD[last.level]} enligt appens regler.` : 'Ingen avstämning ännu.';
   // A check-in the emergency rule stopped is never sent later as background, nor one whose words
-  // the rule would stop today.
-  const stopped = new Set(repo.assessments().filter((a) => a.akut || a.akutMild).map((a) => a.entryId));
-  const userPhrases = repo.contextOf('akut').map((e) => e.text);
+  // the rule would stop today (sendableNotes).
   const notes = sendableNotes(repo).slice(0, NOTES_SENT)
     .map((n) => `- ${formatDateSv(n.date)}${n.mood != null ? ` (stämning ${n.mood})` : ''}: ${n.text.trim().slice(0, NOTE_MAX)}`);
   const rhythm = latestRhythm(repo);
