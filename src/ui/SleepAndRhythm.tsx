@@ -47,7 +47,7 @@ export function SleepAndRhythm({ today }: { today: string }) {
   } else if (garmin.connected) {
     lines.push({ text: 'Ingen natt från klockan än i dag.', warn: true });
   }
-  if (garmin.connected && garmin.lastError) lines.push({ text: `Hämtningen misslyckades: ${garmin.lastError}`, warn: true });
+  if (garmin.connected && garmin.lastError) lines.push({ text: `Garmin: ${garmin.lastError}`, warn: true });
   else if (garmin.connected && garmin.lastSyncAt && toDateKey(new Date(garmin.lastSyncAt)) < addDays(today, -1)) {
     lines.push({ text: `Senast hämtat ${formatDateSv(toDateKey(new Date(garmin.lastSyncAt)))} ${formatTime(garmin.lastSyncAt)}.`, warn: true });
   }

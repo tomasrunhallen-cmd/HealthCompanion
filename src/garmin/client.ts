@@ -295,6 +295,8 @@ export interface GarminClientOptions {
   baseUrl?: string;
   fetch?: GarminFetch;
   timeoutMs?: number;
+  /** Pause before one more try after a server error at Garmin (tests use 0). */
+  retryDelayMs?: number;
   now?: () => number;
 }
 
@@ -333,7 +335,7 @@ export class GarminClient {
     }
     if (status === 404) return new GarminError('not_exposed', 'Garmin lämnar inte ut den här datan via din nyckel.', status);
     if (status === 429) return new GarminError('rate_limit', 'Garmin säger att det blivit för många anrop. Försök igen senare.', status);
-    return new GarminError('server', `Garmin svarar inte som vanligt just nu (fel ${status}).`, status);
+    return new GarminError('server', `Garmin svarar inte som vanligt just nu (fel ${status}). Felet är hos Garmin, inte i din nyckel; appen försöker igen nästa gång den öppnas.`, status);
   }
 
   /** Exchanges the Personal API key for an access token, reusing it until an hour before expiry. */
@@ -361,6 +363,8 @@ export class GarminClient {
       });
       if (res.status === 401 && res.body.trim() === SIGN_IN_REQUIRED) throw this.fail(res.status, res.body);
       if (res.status === 401 && attempt === 0) continue;
+      // A passing server error at Garmin: one more try after a short pause (4 December).
+      if (res.status >= 500 && attempt === 0) { await new Promise((r) => setTimeout(r, this.opts.retryDelayMs ?? 1500)); continue; }
       if (!res.ok) throw this.fail(res.status, res.body);
       if (!res.body.trim()) return null;
       try {
@@ -378,6 +382,7 @@ export class GarminClient {
    * (25 November: the four-week refill of sleep phases asked for 29 days).
    */
   async days(start: DateKey, end: DateKey, fetchedAt = new Date().toISOString()): Promise<GarminDay[]> {
+    this.partial = [];
     const out: GarminDay[] = [];
     for (let to = end; to >= start; to = addDays(to, -MAX_RANGE_DAYS)) {
       const from = addDays(to, -(MAX_RANGE_DAYS - 1)) < start ? start : addDays(to, -(MAX_RANGE_DAYS - 1));
@@ -386,10 +391,26 @@ export class GarminClient {
     return out;
   }
 
+  /** Sources that failed on Garmin's side in the latest days() call, in words: "stress (fel 500)". */
+  partial: string[] = [];
+
   /** One request per source, for at most 28 days. */
   private async range(start: DateKey, end: DateKey, fetchedAt: string): Promise<GarminDay[]> {
-    const sleep = parseSleep(await this.get('/sleep-service/sleep/dailySleepSummariesByDate', { startDate: start, endDate: end }));
-    const stress = parseStress(await this.get(`/usersummary-service/stats/stress/daily/${start}/${end}`));
+    // Sleep and stress apart (4 December): a server error on one must not lose the other. A
+    // refused key or the app's own sign-in still stops the sync.
+    const part = async <T,>(what: string, load: () => Promise<T>, empty: T): Promise<{ v: T; err: GarminError | null }> => {
+      try {
+        return { v: await load(), err: null };
+      } catch (e) {
+        if (!(e instanceof GarminError) || e.kind === 'auth' || e.kind === 'session') throw e;
+        this.partial.push(`${what} (${e.status ? `fel ${e.status}` : e.kind})`);
+        return { v: empty, err: e };
+      }
+    };
+    const sl = await part('sömn', async () => parseSleep(await this.get('/sleep-service/sleep/dailySleepSummariesByDate', { startDate: start, endDate: end })), [] as SleepRow[]);
+    const st = await part('stress', async () => parseStress(await this.get(`/usersummary-service/stats/stress/daily/${start}/${end}`)), [] as StressRow[]);
+    if (sl.err && st.err) throw sl.err;
+    const sleep = sl.v, stress = st.v;
     // Body Battery is a nice-to-have: a failure there must not lose sleep and stress.
     let bb: BodyBatteryRow[] = [];
     try {

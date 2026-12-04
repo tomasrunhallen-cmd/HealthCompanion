@@ -96,9 +96,12 @@ export async function syncGarmin(repo: Repository, opts: GarminOptions & { days?
   try {
     // A normal sync reaches four weeks back once, so the phase means have light sleep too.
     const span = opts.days ?? (missingPhases(repo, today) ? PHASE_REFILL_DAYS : SYNC_DAYS);
-    const days = await fetchRange(clientFor(key, opts), today, span, now);
+    const client = clientFor(key, opts);
+    const days = await fetchRange(client, today, span, now);
     await repo.saveGarminDays(days, today);
-    await repo.updateGarminStatus({ lastSyncAt: now.toISOString(), lastError: null });
+    // What came is saved; what Garmin failed to give is said, so the person knows it is on Garmin's side.
+    const partial = client.partial.length ? `Garmin gav inte ${client.partial.join(' och ')}; resten hämtades. Felet är hos Garmin; appen försöker igen nästa gång den öppnas.` : null;
+    await repo.updateGarminStatus({ lastSyncAt: now.toISOString(), lastError: partial });
     await afterSync(repo, clientFor(key, opts), days, today, now, opts.trigger ?? 'manual');
     return { ok: true, days, error: null };
   } catch (e) {

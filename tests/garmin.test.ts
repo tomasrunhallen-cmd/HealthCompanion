@@ -132,6 +132,34 @@ describe('Garmin client', () => {
     await expect(token400.accessToken()).rejects.toMatchObject({ kind: 'auth' });
   });
 
+  it('tries once more after a server error at Garmin, and keeps sleep when stress fails (4 December)', async () => {
+    const calls: string[] = [];
+    let stressTries = 0;
+    const f: GarminFetch = async (url) => {
+      calls.push(url);
+      const reply = (status: number, body: string) => ({ ok: status < 300, status, text: async () => body });
+      if (url.endsWith(GARMIN_TOKEN_PATH)) return reply(200, jwt(Date.now() / 1000 + 86400));
+      if (url.includes('/stats/stress/')) { stressTries++; return reply(500, ''); }
+      if (url.includes('/sleep-service/')) return reply(200, JSON.stringify([{ dailySleepDTO: { calendarDate: '2026-12-03', sleepTimeSeconds: 27000 } }]));
+      return reply(200, '[]');
+    };
+    const c = new GarminClient({ apiKey: 'k', fetch: f, retryDelayMs: 0 });
+    const days = await c.days('2026-11-27', '2026-12-03');
+    expect(days.find((d) => d.date === '2026-12-03')?.sleepHours).toBe(7.5);
+    expect(stressTries).toBe(2);
+    expect(c.partial).toEqual(['stress (fel 500)']);
+  });
+
+  it('a passing server error is gone on the second try', async () => {
+    let n = 0;
+    const f: GarminFetch = async (url) => {
+      const reply = (status: number, body: string) => ({ ok: status < 300, status, text: async () => body });
+      if (url.endsWith(GARMIN_TOKEN_PATH)) return reply(200, jwt(Date.now() / 1000 + 86400));
+      return n++ === 0 ? reply(500, '') : reply(200, '[]');
+    };
+    await expect(new GarminClient({ apiKey: 'k', fetch: f, retryDelayMs: 0 }).get('/x')).resolves.toEqual([]);
+  });
+
   it('gets a new token once when a data call answers 401', async () => {
     let n = 0;
     const f: GarminFetch = async (url) => {
